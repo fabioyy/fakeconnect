@@ -1,0 +1,9 @@
+# build output
+fakeconnect
+*.o
+
+# editor / IDE leftovers
+DEADJOE
+*.kdevelop
+*.kdevelop.pcs
+*.kdevses

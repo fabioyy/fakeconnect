@@ -51,14 +51,12 @@ Requirements
 Building
 --------
 
-With autotools:
+Just run make:
 
-    ./configure
     make
 
-Or compile the sources directly:
-
-    gcc -Wall -o fakeconnect src/fakeconnect.c src/socket.c src/capture.c
+The fakeconnect binary is created in the current directory. Use
+`make clean` to remove it along with the object files.
 
 
 Usage
