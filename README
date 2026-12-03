@@ -1,25 +1,116 @@
-    FakeConnect simulates a connection by sending the SYN/ACK packets.
-    The objective is to stress test programs by opening thousand of connections in one TCP port.
-    
+FakeConnect
+===========
 
-    It is unable to spoof, you have to use you real IP address.
-    
+FakeConnect simulates TCP connections by crafting and sending the SYN/ACK
+packets itself, bypassing the kernel's TCP stack. Its objective is to stress
+test programs by opening thousands of simultaneous connections on one TCP
+port of a target host.
 
-CAUTION:
-    Be careful, this program can crash some firewalls. ( even your local one ).
-    
-IPTABLES:
-    By default, ip_conntrack module on linux can handle 16344 connections. you have to increase this value or unload the ip_conntrack.
-    
-    
+It is unable to spoof: you have to use your real IP address as the source,
+because the SYN-ACK replies from the target must be routed back to your
+machine for the capture socket to complete each handshake.
 
-Programs that stop to response to the service:
 
-*Apache HTTPd ( default configuration ) - Connection-refused
-SSH                              - Connection-timeout
-Sendmail                         - Connection-timeout
-Postfix                          - Connection-timeout
-Inetd programs                   - (Crash the machine) Depends of the size of the program and the memory of the system.
-bind				 - Connection-timeout ( UDP service remains normal )
+How it works
+------------
 
-    
+* A raw IP socket (IPPROTO_RAW) is used to inject hand-crafted TCP packets,
+  and a PF_PACKET capture socket (ETH_P_ALL) reads the replies coming back
+  from the target.
+* For every free source port in the range 1024-65534, a SYN is sent to the
+  destination. When the matching SYN-ACK arrives, FakeConnect answers with
+  an ACK, completing the three-way handshake, and optionally sends a
+  payload string right after connecting.
+* Connections are tracked in an internal queue. SYNs are retransmitted
+  after 10 seconds while the handshake is pending, and a fresh handshake is
+  started again after 120 seconds to keep established connections alive.
+* Because the source address is your own, the kernel sees the unexpected
+  SYN-ACK replies and would answer them with RST, killing the connections.
+  To prevent this, FakeConnect installs an iptables rule at startup:
+
+      iptables -I OUTPUT -p tcp --tcp-flags RST RST -j DROP
+
+  and removes it when the program exits cleanly (SIGINT, SIGTERM or
+  SIGQUIT):
+
+      iptables -D OUTPUT -p tcp --tcp-flags RST RST -j DROP
+
+  Note: SIGKILL cannot be caught, so `kill -9` leaves the rule installed.
+  Remove it manually with the command above if that happens.
+
+
+Requirements
+------------
+
+* Linux (uses PF_PACKET and raw sockets; it does not build or run on
+  other systems).
+* Root privileges (raw sockets and iptables).
+* iptables installed.
+
+
+Building
+--------
+
+With autotools:
+
+    ./configure
+    make
+
+Or compile the sources directly:
+
+    gcc -Wall -o fakeconnect src/fakeconnect.c src/socket.c src/capture.c
+
+
+Usage
+-----
+
+    fakeconnect -s <src> -d <dst> -p <port> [-b <block>] [-t <ms>] [-a '<string>' | -]
+
+Commands (required):
+    -s [ip address]     Source address (your real IP)
+    -d [ip address]     Destination address
+    -p [port number]    Destination port
+
+Args (optional):
+    -b [block_size]     Number of new SYN packets sent per round (default 10)
+    -t [milliseconds]   Sleep time between rounds (default 100)
+    -a '[string]'       Send a string (after connected)
+    -                   Read up to 1024 bytes from stdin and send them
+                        (after connected)
+
+Example — open connections against port 80 of 192.168.0.10, sending 50 SYNs
+every 200 ms, with a payload:
+
+    fakeconnect -s 192.168.0.5 -d 192.168.0.10 -p 80 -b 50 -t 200 -a 'GET / HTTP/1.0'
+
+Each completed handshake is reported on stdout:
+
+    CONNECTED [01024] SEQ: 293841 ACK: 2048
+
+Press Ctrl-C to stop; the iptables rule is removed automatically.
+
+
+CAUTION
+-------
+
+Be careful, this program can crash some firewalls (even your local one).
+Only run it against hosts you are allowed to test.
+
+IPTABLES: by default, the ip_conntrack module on Linux can handle 16344
+connections. You have to increase this value or unload ip_conntrack,
+otherwise the connection tracking table fills up before the target service
+is stressed.
+
+
+Programs that stop responding to the service under test
+-------------------------------------------------------
+
+* Apache HTTPd (default configuration)  - Connection-refused
+* SSH                                   - Connection-timeout
+* Sendmail                              - Connection-timeout
+* Postfix                               - Connection-timeout
+* Inetd programs                        - (Crash the machine) Depends on the
+                                          size of the program and the memory
+                                          of the system.
+* bind                                  - Connection-timeout (UDP service
+                                          remains normal)

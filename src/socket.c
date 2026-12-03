@@ -1,9 +1,11 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/in_systm.h>
+#include <arpa/inet.h>
 #define __FAVOR_BSD
 #include <netinet/ip.h>
 #include <netinet/tcp.h>
@@ -82,6 +84,8 @@ int socket_send_raw(int socket, struct ip *s_ip, struct tcphdr *s_tcp, char * da
     sin.sin_port = tcp->th_dport;
 
     sendto(socket, packet, sizeof(struct ip) + sizeof(struct tcphdr)+data_size, 0, (struct sockaddr *) &sin, sizeof(struct sockaddr_in));
+
+    return 0;
 }
 
 int send_syn(int socket, char *source, char *dest, unsigned long seq, int sport, int dport)
